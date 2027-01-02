@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   apiRequest,
+  apiRequestWithStatus,
   ApiError,
   // @template:login-google:start
   exchangeCode,
@@ -10,6 +11,7 @@ import {
   // @template:login-password:start
   login,
   // @template:login-password:end
+  mayHaveBeenApplied,
   refreshSession,
   setSessionExpiredHandler,
 } from './client';
@@ -68,6 +70,12 @@ describe('apiRequest', () => {
     expect(init?.method).toBe('POST');
     expect(init?.body).toBe('{"name":"First example"}');
     expect((init?.headers as Record<string, string>)['Content-Type']).toBe('application/json');
+  });
+
+  it.each([200, 201])('should give the status %i with the answer to who needs it', async (status) => {
+    fetchMock.mockResolvedValue(json(status, { id: 'new' }));
+
+    await expect(apiRequestWithStatus('/things', { method: 'POST', body: {} })).resolves.toEqual({ status, data: { id: 'new' } });
   });
 
   it('should return undefined for a 204', async () => {
@@ -211,6 +219,49 @@ describe('apiRequest', () => {
 
       await expect(apiRequest('/things')).rejects.toMatchObject({ status: 502, message: 'Bad Gateway' });
     });
+  });
+});
+
+describe('mayHaveBeenApplied', () => {
+  const failureOf = (respond: (url: string) => Promise<Response>) => {
+    vi.stubGlobal('fetch', vi.fn(respond));
+    return apiRequest('/things', { method: 'PUT', body: {} }).then(() => null, (error: unknown) => error);
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['the API did not answer in time', async () => json(503, { code: 'API_UNAVAILABLE' })],
+    ['the connection was lost', async () => { throw new TypeError('fetch failed'); }],
+    ['the API had an unexpected error', async () => json(500, { message: 'Internal server error' })],
+    ['a gateway answered for the API', async () => new Response('<html>Bad gateway</html>', { status: 502 })],
+    ['the answer was cut', async () => new Response('{"id":', { status: 200 })],
+  ])('should be true when %s', async (_name, respond) => {
+    expect(mayHaveBeenApplied(await failureOf(respond))).toBe(true);
+  });
+
+  it.each([
+    [400, 'BAD_REQUEST'],
+    [403, 'FORBIDDEN'],
+    [404, 'NOT_FOUND'],
+    [409, 'CONFLICT'],
+    [429, 'RATE_LIMITED'],
+    // The Function had no address or key to call the API with
+    [500, 'BFF_MISCONFIGURED'],
+  ])('should be false for a %s %s: the change was refused before it was made', async (status, code) => {
+    expect(mayHaveBeenApplied(await failureOf(async () => json(status, { code })))).toBe(false);
+  });
+
+  it.each([
+    ['answers 503', async () => json(503, { code: 'API_UNAVAILABLE' })],
+    ['cannot be reached', async () => { throw new TypeError('fetch failed'); }],
+  ])('should be false when the refresh %s: the change itself was refused with a 401', async (_name, refresh) => {
+    const error = await failureOf(async (url) => (url === '/api/auth/refresh' ? refresh() : expired()));
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(mayHaveBeenApplied(error)).toBe(false);
   });
 });
 

@@ -50,7 +50,7 @@ export const onRequest: PagesFunction<Env, 'path'> = async ({ request, env, para
     method : request.method,
     headers,
     body,
-  }, request);
+  }, request, route.timeoutMs);
 
   return passThrough(upstream);
 };

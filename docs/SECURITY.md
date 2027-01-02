@@ -34,7 +34,7 @@ These apply to code, tests, fixtures, docs, comments, commit messages, branch na
 11. **Login:**
    - The credentials go to the Function and from there to the API; they are never stored or logged, and a refused login sets no cookie. <!-- @template:login-password:line -->
    - The PKCE `code_verifier` and `state` are created by the Functions and kept in the HttpOnly cookie. The `state` is compared before the code is exchanged. Redirect URLs are exact. <!-- @template:login-google:line -->
-12. **Errors and logs:** responses carry a generic message and a code. Logs carry an event name and safe fields only: never tokens, cookies, codes, verifiers, keys, passwords, request or response bodies.
+12. **Errors and logs:** responses carry a generic message and a code. Logs carry an event name and safe fields only: never tokens, cookies, codes, verifiers, keys, passwords, query strings, request or response bodies.
 13. **Session behavior:** a `503` from the API is not a session problem and never logs the user out; a refused login or code never triggers a refresh; logout and idle logout reach every tab.
 14. **Input:** treat every API value as untrusted text when rendering (React escaping only; no `dangerouslySetInnerHTML`). Validate in the browser the same rules the API checks, for the messages; the API checks them again.
 
