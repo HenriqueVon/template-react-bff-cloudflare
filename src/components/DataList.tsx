@@ -31,15 +31,16 @@ function RowActions({ name, onEdit, onDelete }: { name: string; onEdit: () => vo
 
 type DataListProps<T> = {
   // The name of the list, for screen readers.
-  label    : string;
-  rows     : T[];
-  columns  : Column<T>[];
-  rowKey   : (row: T) => string;
+  label     : string;
+  rows      : T[];
+  columns   : Column<T>[];
+  rowKey    : (row: T) => string;
   // How a record is called in the buttons: "Edit First example".
-  rowName  : (row: T) => string;
-  view     : ListViewMode;
-  onEdit   : (row: T) => void;
-  onDelete : (row: T) => void;
+  rowName   : (row: T) => string;
+  view      : ListViewMode;
+  // Without both of them the list is read only: no column of buttons.
+  onEdit?   : (row: T) => void;
+  onDelete? : (row: T) => void;
 };
 
 // The same records as a table or as cards, as the user chose. Both have the same columns and the same buttons.
@@ -65,9 +66,11 @@ export function DataList<T>({ label, rows, columns, rowKey, rowName, view, onEdi
                 ))}
               </dl>
             )}
-            <div className="flex justify-end border-t border-outline-variant/20 pt-2">
-              <RowActions name={rowName(row)} onEdit={() => onEdit(row)} onDelete={() => onDelete(row)} />
-            </div>
+            {onEdit && onDelete && (
+              <div className="flex justify-end border-t border-outline-variant/20 pt-2">
+                <RowActions name={rowName(row)} onEdit={() => onEdit(row)} onDelete={() => onDelete(row)} />
+              </div>
+            )}
           </li>
         ))}
       </ul>
@@ -85,7 +88,7 @@ export function DataList<T>({ label, rows, columns, rowKey, rowName, view, onEdi
             {columns.map((column) => (
               <th key={column.id} scope="col" className="whitespace-nowrap px-5 py-3 text-label-sm uppercase tracking-wider text-on-surface-variant">{column.header}</th>
             ))}
-            <th scope="col" className="px-5 py-3"><span className="sr-only">{t('common.actions')}</span></th>
+            {onEdit && onDelete && <th scope="col" className="px-5 py-3"><span className="sr-only">{t('common.actions')}</span></th>}
           </tr>
         </thead>
         <tbody className="divide-y divide-outline-variant/30">
@@ -94,9 +97,11 @@ export function DataList<T>({ label, rows, columns, rowKey, rowName, view, onEdi
               {columns.map((column) => (
                 <td key={column.id} className={`px-5 py-4 text-body-md ${column.primary ? 'font-medium text-on-surface' : 'text-on-surface-variant'}`}>{column.cell(row)}</td>
               ))}
-              <td className="whitespace-nowrap px-5 py-4 text-right">
-                <RowActions name={rowName(row)} onEdit={() => onEdit(row)} onDelete={() => onDelete(row)} />
-              </td>
+              {onEdit && onDelete && (
+                <td className="whitespace-nowrap px-5 py-4 text-right">
+                  <RowActions name={rowName(row)} onEdit={() => onEdit(row)} onDelete={() => onDelete(row)} />
+                </td>
+              )}
             </tr>
           ))}
         </tbody>

@@ -14,6 +14,8 @@ export type NavItem = {
   icon     : LucideIcon;
   // Shown in the bottom bar of the phone; the others open from "More".
   mobile?  : boolean;
+  // Other addresses that belong to the section: a page reached from it that has an address of its own.
+  also?    : string[];
 };
 
 // The sections of the app, in the order of the menu. The side menu, the bottom bar, the top bar title, the page title and
@@ -26,8 +28,14 @@ export const NAV_ITEMS: NavItem[] = [
   // @template:example:end
 ];
 
+function isUnder(pathname: string, path: string): boolean {
+  return pathname === path || pathname.startsWith(`${path}/`);
+}
+
 // The section of an address: the item whose path is the address or the start of it (/examples/new belongs to /examples).
 // The home page matches only the exact address.
-export function sectionOf(pathname: string): NavItem | undefined {
-  return NAV_ITEMS.find((item) => (item.to === '/' ? pathname === '/' : pathname === item.to || pathname.startsWith(`${item.to}/`)));
+export function sectionOf(pathname: string, items: NavItem[] = NAV_ITEMS): NavItem | undefined {
+  return items.find((item) => (item.to === '/'
+    ? pathname === '/'
+    : isUnder(pathname, item.to) || (item.also ?? []).some((path) => isUnder(pathname, path))));
 }

@@ -3,7 +3,11 @@
 // anything else: a new route is added on purpose, never as a wildcard, and never with a method the API does not define
 // for it (the API has no PUT, and a read-only route is never forwarded a DELETE). The path is matched without the
 // leading slash, after each segment is encoded.
-export type AllowedRoute = { path: RegExp; methods: string[] };
+//
+// timeoutMs is how long the proxy waits for the API on a route that needs more than the usual limit (server/upstream.ts).
+// Set it above the time the API takes at most and below the limit of the gateway in front of it, so the answer the user
+// sees is the one of the API.
+export type AllowedRoute = { path: RegExp; methods: string[]; timeoutMs?: number };
 
 export const ALLOWED_ROUTES: AllowedRoute[] = [
   // Who is signed in. It also tells the app whether the session works (src/auth/probe.ts).

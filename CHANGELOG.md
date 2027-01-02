@@ -25,6 +25,9 @@ First version, extracted from two web apps of the same author.
 - `MOCK_REFRESH_DELAY_MS` for the fake API, to make two refreshes at once overlap.
 - The session and security specs also run in Firefox, as their own CI job that does not gate the deploy (`E2E_FIREFOX=1`; Firefox is downloaded). WebKit is not covered, and the threat model says why.
 - The API contract says that a logout ends the whole session of the token it receives, even a replaced one.
+- `mayHaveBeenApplied` (`src/api/client.ts`) tells a change that was refused from one whose answer was lost, which the API may have made, and a convention says when a screen must use it.
+- A route of the proxy can have a longer limit of its own (`timeoutMs` in `server/routes.ts`), the client sends `PUT`, and `apiRequestWithStatus` gives the status of a success to who needs it.
+- `DataList` without `onEdit` and `onDelete` is a read-only list; `SelectField`; `DetailSection` and `DetailFields` for a page that shows one record; `dateTime` in `useFormat`; and `also` in `nav-items.ts`, for a page with an address outside its section.
 
 ### Changed
 
@@ -34,6 +37,8 @@ First version, extracted from two web apps of the same author.
 
 ### Fixed
 
+- The log of an API that cannot be reached carried the query of the call, which may hold personal data (a search by name). It has the path only.
+- The API contract said that every error has a `code`; the `400` of a validation has none, in the API template and in the fake API. It also said that a `403` never signs the user out; a `403` on the refresh does.
 - A logout that does not reach the Functions (no connection) no longer shows the login page while the cookies are still valid, which a reload would bypass: the session is kept and the app says so. The idle logout closes the screen anyway and sends the logout when the app opens again.
 - The threat model of a generated project no longer carries the threat of the login it does not have (the Google flow or brute force of the password), nor the files and tests of the other login. The numbers do not change, so a generated table skips one. The `Test the init script` workflow checks it.
 - A logout that crossed a refresh in progress could leave new cookies in the browser, set by the late answer of the refresh after the logout cleared them. The logout and the logout from every device now take the same lock as the refresh.

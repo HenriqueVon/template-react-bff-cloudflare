@@ -31,7 +31,7 @@ export function BottomNav() {
         className="fixed bottom-0 z-40 grid h-20 w-full items-center border-t border-outline-variant bg-surface px-1 md:hidden"
       >
         {FIXED_ITEMS.map((item) => (
-          <NavLink key={item.to} to={item.to} end={item.to === '/'} className={({ isActive }) => itemClass(isActive)}>
+          <NavLink key={item.to} to={item.to} end={item.to === '/'} className={({ isActive }) => itemClass(isActive || item === section)}>
             <item.icon size={22} aria-hidden="true" />
             <span className="mt-1 break-words text-center text-label-sm leading-tight">{t(item.labelKey)}</span>
           </NavLink>
