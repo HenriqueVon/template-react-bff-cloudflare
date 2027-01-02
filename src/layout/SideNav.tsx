@@ -1,11 +1,13 @@
-import { NavLink } from 'react-router';
+import { NavLink, useLocation } from 'react-router';
 import { APP_NAME } from '@/app-info';
 import { useT } from '@/i18n/i18n-context';
-import { NAV_ITEMS } from './nav-items';
+import { NAV_ITEMS, sectionOf } from './nav-items';
 
 // The menu of the desktop: fixed on the left, hidden on the phone (BottomNav takes its place).
 export function SideNav() {
   const t = useT();
+  // The section, not the link: a page listed in the `also` of a section marks it too.
+  const section = sectionOf(useLocation().pathname);
 
   return (
     <nav aria-label={t('nav.main')} className="fixed left-0 top-0 z-40 hidden h-full w-sidebar flex-col overflow-y-auto bg-primary py-6 md:flex">
@@ -27,7 +29,7 @@ export function SideNav() {
               end={item.to === '/'}
               className={({ isActive }) =>
                 `flex items-center gap-3 rounded-lg border-l-4 px-4 py-3 text-label-md transition-colors duration-200 ${
-                  isActive
+                  isActive || item === section
                     ? 'border-primary-fixed-dim bg-white/10 text-on-primary'
                     : 'border-transparent text-on-primary/70 hover:bg-white/5 hover:text-on-primary'
                 }`

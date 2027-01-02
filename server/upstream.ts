@@ -21,7 +21,8 @@ export type TokenResponse = {
   refreshToken : string;
 };
 
-// A call to the API that takes longer than this fails with 503, before the Function does.
+// A call to the API that takes longer than this fails with 503, before the Function does. A route may have a longer limit
+// of its own (timeoutMs in server/routes.ts).
 const UPSTREAM_TIMEOUT_MS = 10_000;
 
 export function jsonResponse(status: number, body: unknown, headers?: HeadersInit): Response {
@@ -44,8 +45,15 @@ export function unavailable(): Response {
 }
 
 // Calls the API with its key, for the user of browserRequest. A network failure or a timeout becomes a 503, so the
-// browser gets the same error shape as from the API and does not mistake it for a session problem.
-export async function callApi(env: Env, path: string, init: RequestInit, browserRequest: Request): Promise<Response> {
+// browser gets the same error shape as from the API and does not mistake it for a session problem. After a timeout the
+// API may still finish what it was doing: giving up here does not stop it.
+export async function callApi(
+  env: Env,
+  path: string,
+  init: RequestInit,
+  browserRequest: Request,
+  timeoutMs: number = UPSTREAM_TIMEOUT_MS,
+): Promise<Response> {
   const missing = (['API_URL', 'API_KEY'] as const).filter((name) => !env[name]);
   if (missing.length > 0) return misconfigured(missing);
 
@@ -61,13 +69,22 @@ export async function callApi(env: Env, path: string, init: RequestInit, browser
       ...init,
       headers,
       redirect : 'manual',
-      signal   : AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      signal   : AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
-    // The message says why (DNS, refused, TLS, timeout) and carries no header or body values.
-    console.error({ event: 'API_UNREACHABLE', path, error: error instanceof Error ? error.message : String(error) });
+    // The message says why (DNS, refused, TLS, timeout) and carries no header or body values. The query is left out of
+    // both: a filter may hold personal data.
+    console.error({
+      event : 'API_UNREACHABLE',
+      path  : withoutQuery(path),
+      error : withoutQuery(error instanceof Error ? error.message : String(error)),
+    });
     return unavailable();
   }
+}
+
+function withoutQuery(text: string): string {
+  return text.replace(/\?\S*/g, '');
 }
 
 // The device of the user, which the API can store on the session and in its audit log. Cloudflare sets

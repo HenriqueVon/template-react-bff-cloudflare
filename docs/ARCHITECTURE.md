@@ -26,7 +26,7 @@ The page and `/api` share one origin, so there is no CORS.
 2. **Hook** owns the cache key and calls `apiRequest`. `createResource` (`src/api/resource.ts`) builds the calls and hooks of a resource that follows the five usual routes.
 3. **HTTP client** (`src/api/client.ts`) calls `GET /api/examples?limit=20&offset=0&…`, sending `X-Requested-With: my-web-app` and the cookies. It never adds a token.
 4. **Proxy** (`functions/api/[[path]].ts`) refuses a cross-site write, refuses `.`, `..` and empty segments and any path outside the allowlist (`server/routes.ts`) with `404`, refuses a method that the route does not accept with `405` and an `Allow` header, returns `401 AUTH_TOKEN_EXPIRED` when the access cookie is missing, refuses a body larger than 1 MiB with `413`, and forwards method, query, body and `Content-Type`.
-5. **API call** (`server/upstream.ts`) adds `x-api-key` and `Authorization: Bearer <access cookie>`, plus the device of the browser. A network failure or a timeout (10 seconds) becomes `503 API_UNAVAILABLE`; a missing variable becomes `500 BFF_MISCONFIGURED`, logged by name only.
+5. **API call** (`server/upstream.ts`) adds `x-api-key` and `Authorization: Bearer <access cookie>`, plus the device of the browser. A network failure or a timeout (10 seconds, or the `timeoutMs` of the route in `server/routes.ts`) becomes `503 API_UNAVAILABLE`; a missing variable becomes `500 BFF_MISCONFIGURED`, logged by name only.
 6. **Response** goes back unchanged, keeping only `Content-Type` and `Retry-After`, with `Cache-Control: no-store`. A `Set-Cookie` of the API is never passed on.
 7. **In the browser** a non-2xx response becomes an `ApiError` (status, `code`, `retryAfter`, validation `issues`), and the screen shows it with `errorMessage`, by code, in the language of the user.
 
@@ -39,7 +39,7 @@ The page and `/api` share one origin, so there is no CORS.
 | **Login (Google)** | `LoginPage` → `startLogin()` → the browser goes to `GET /api/auth/google/start`, which creates the PKCE verifier and the state, keeps both in the `__Host-app_pkce` cookie (HttpOnly, `SameSite=Lax`, 10 minutes) and redirects to the sign-in service. The service sends the browser back to `/auth/callback?code&state`. `CallbackPage` removes them from the URL at once, runs **once** (the code works once, and React runs effects twice in development) and calls `POST /api/auth/exchange`, which compares the state with the cookie, exchanges the code with the verifier, sets the session cookies and deletes the PKCE cookie on every outcome. The page the user wanted is kept in `sessionStorage`, in this tab only, and `safeReturnPath` accepts only a path of this app. The callback is a route of the SPA and not a Function that redirects, so the navigation after the login starts from the app's own page and the `SameSite=Strict` cookies are sent. | <!-- @template:login-google:line -->
 | **Access token expired** | `401 AUTH_TOKEN_EXPIRED` makes `apiRequest` call `refreshSession()` once and retry. Only one refresh runs at a time: tabs share it through a promise and `navigator.locks`, and a logout takes the same lock ([ADR 0003](adr/0003-one-refresh-at-a-time.md)). |
 | **Other 401s** | `AUTH_TOKEN_INVALID`, `AUTH_SESSION_REVOKED` and `AUTH_SESSION_MISSING` do not refresh: the session is over and the login is shown with a message. A refresh that fails for a temporary reason (`429`, `503`, network) is thrown to the screen and never ends the session. |
-| **403** | `FORBIDDEN` shows "no access", not the login. |
+| **403** | `FORBIDDEN` on a call shows "no access", not the login, and keeps the session. A `403` on the **refresh** is different: the access token has already expired and cannot be renewed, so `/api/auth/refresh` clears the cookies, as for a `401`, and the app shows the login. |
 | **Logout** | `POST /api/auth/logout` revokes the session and clears the cookies; the Function always answers `204`. If the request never reaches the Function (no connection), the cookies are still valid and JavaScript cannot clear them, so the session is **kept** and the screen says so, instead of showing a login page that a reload would bypass. "Sign out of all devices" calls `/api/auth/logout-all` after a confirmation and clears the cookies only on success. |
 | **Idle** | After 30 minutes without interaction in any tab, with a warning in the last minute, the app logs out. The last-activity time is shared by every tab in `localStorage`. The screen closes even when the logout cannot be sent (the user is away); the idle time is still over when the app opens again, so the logout is sent then. |
 | **Other tabs** | A logout is posted on a `BroadcastChannel`; the other tabs clear their cache and show the login. |
@@ -61,18 +61,18 @@ The page and `/api` share one origin, so there is no CORS.
 
 <!-- @template:example:end -->
 
-Everything except the login routes sits inside `RequireAuth` and `AppShell`. The sections of the menu are listed once, in `src/layout/nav-items.ts`, which feeds the side menu, the bottom bar of the phone, the title of the top bar and the title of the page. On a phone the sections marked `mobile` fill the bottom bar and the others open from "More".
+Everything except the login routes sits inside `RequireAuth` and `AppShell`. The sections of the menu are listed once, in `src/layout/nav-items.ts`, which feeds the side menu, the bottom bar of the phone, the title of the top bar and the title of the page. On a phone the sections marked `mobile` fill the bottom bar and the others open from "More". A page with an address outside its section is listed in the `also` of the section, so the menu and the titles still show where the user is.
 
 ## 5. Screens
 
 A screen is a folder in `src/pages/<name>/` made of a few shared blocks and its own explicit code, with no configuration object that builds the page:
 
 - `PagedListScreen`: the header with the create button, the choice of table or cards (`ViewToggle`, kept in this browser), the pages, and the loading, error and empty states. The API pages the list and the screen shows one page at a time; the previous page stays visible, dimmed, while the next one loads.
-- `FormDialog` (create and edit, in a modal) with `TextField` and `TextAreaField`, which tie the label, the control and the message together for screen readers. A failed validation moves the focus to the first field with an error.
+- `FormDialog` (create and edit, in a modal) with `TextField`, `TextAreaField` and `SelectField`, which tie the label, the control and the message together for screen readers. A failed validation moves the focus to the first field with an error.
 - `ConfirmDialog` for deletes, and the toast (`useToast`) for the message after a success.
 - `useRecordDialogs`: which dialog is open and for which record.
 
-How a screen writes: the fields are checked in the browser with the limits of the API (`src/lib/validation.ts`); an edit sends only the fields that changed (`changedFields`); a `409` is explained by the operation (`saveErrorMessage`).
+How a screen writes: the fields are checked in the browser with the limits of the API (`src/lib/validation.ts`); an edit sends only the fields that changed (`changedFields`); a `409` is explained by the operation (`saveErrorMessage`); and `mayHaveBeenApplied` tells a refused change from one whose answer was lost.
 
 ## 6. Data layer
 
@@ -102,8 +102,8 @@ src/                  main.tsx, App.tsx (providers and routes), index.css (token
   auth/               AuthProvider, auth-context, RequireAuth, probe, callback and return-path parsing, idle and
                       IdleWatcher, session-channel
   layout/             AppShell, SideNav, BottomNav, TopBar, UserMenu, nav-items
-  components/         Button, Card, PageHeader, Modal, ConfirmDialog, FormDialog, fields, states, DataList,
-                      PagedListScreen, Pagination, ViewToggle, ToastProvider, record-dialogs
+  components/         Button, Card, PageHeader, Modal, ConfirmDialog, FormDialog, fields, details, states,
+                      DataList, PagedListScreen, Pagination, ViewToggle, ToastProvider, record-dialogs
   lib/                errors, storage, validation, changed-fields
   i18n/               the language layer and the dictionary
   pages/              LoginPage, CallbackPage, HomePage, NoAccessPage, UnavailablePage, NotFoundPage, one folder per screen

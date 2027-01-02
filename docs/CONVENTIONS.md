@@ -58,7 +58,7 @@ This document answers one question: **when I write new code in this repository, 
 - A TanStack Query hook per resource in `src/api/<resource>.ts`, with its query keys. A resource with the usual five routes uses `createResource`.
 - Mutations invalidate exactly the queries they change.
 - Every call goes through `apiRequest` (`src/api/client.ts`). It sends the CSRF header, renews an expired token once and never adds a token.
-- A new API route is added to `server/routes.ts` on purpose, with the methods the API defines for it and a test. Never widen it.
+- A new API route is added to `server/routes.ts` on purpose, with the methods the API defines for it and a test. Never widen it. A route the API needs more than 10 seconds to answer gets a `timeoutMs`, with the reason in a comment; do not raise the limit of every route.
 - The types mirror the API ([API-CONTRACT.md](API-CONTRACT.md)). Dates arrive as ISO strings and are shown through `useFormat()`.
 
 **AVOID**
@@ -70,12 +70,13 @@ This document answers one question: **when I write new code in this repository, 
 ## 5. Screens and forms
 
 **MUST**
-- Use `PagedListScreen`, `FormDialog`, `ConfirmDialog` and the toast (`useToast`) for a CRUD screen, as `ExamplesPage` does.
+- Use `PagedListScreen`, `FormDialog`, `ConfirmDialog` and the toast (`useToast`) for a CRUD screen, as `ExamplesPage` does. A read-only list uses `DataList` without `onEdit` and `onDelete`, and a page that shows one record uses `DetailSection` and `DetailFields` (`src/components/details.tsx`).
 - Check the fields with `src/lib/validation.ts`, with the limits of the API, before sending. Move the focus to the first field with an error (`FormDialog` does it).
 - Send only the fields that changed on an edit (`changedFields`).
 - Explain a `409` by the operation (`saveErrorMessage`): "already exists" on create and update, "in use" on delete.
 - A destructive action asks for a confirmation that says what happens and to whom. The name of the record is in the text and in the label of its button.
 - Show every API error with `errorMessage` (by code). The raw message of the server is never shown. A `503` is not a session problem.
+- Do not present a lost answer as a refusal. A write that cannot be repeated without a consequence (a payment, a message, a new secret) checks `mayHaveBeenApplied(error)` (`src/api/client.ts`): when it is true, the screen says that the change may have been saved and loads the data again.
 - Labels point to their controls, errors are `role="alert"`, and every button that acts on a record says which one in its accessible name.
 
 **SHOULD**

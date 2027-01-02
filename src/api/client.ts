@@ -12,6 +12,8 @@ export class ApiError extends Error {
   // Seconds to wait, from Retry-After (429).
   readonly retryAfter?: number;
   readonly issues: ValidationIssue[];
+  // The error is of the refresh that came before the call: the call itself was refused with a 401.
+  refreshFailed = false;
 
   constructor(status: number, message: string, code?: string, retryAfter?: number, issues: ValidationIssue[] = []) {
     super(message);
@@ -23,11 +25,24 @@ export class ApiError extends Error {
   }
 }
 
+// The 5xx that say the API did nothing: the Function had no address or key to call it with. Add the codes of your API that
+// mean the same.
+const REFUSED_CODES = ['BFF_MISCONFIGURED'];
+
+// Whether a change may have been made although its call failed: the connection was lost, the API took too long, it failed
+// in the middle, or its answer could not be read. A 4xx is always a refusal.
+export function mayHaveBeenApplied(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return true;
+  if (error.refreshFailed || (error.code !== undefined && REFUSED_CODES.includes(error.code))) return false;
+
+  return error.status === 0 || error.status >= 500;
+}
+
 // An array repeats the parameter (?name=A&name=B).
 type Query = Record<string, string | number | boolean | string[] | undefined>;
 
 type RequestOptions = {
-  method? : 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method? : 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?   : unknown;
   query?  : Query;
 };
@@ -140,7 +155,7 @@ async function codeOf(response: Response): Promise<string | undefined> {
 // Calls an API route through the proxy. Only an expired access token (401 AUTH_TOKEN_EXPIRED) renews the session,
 // once, and retries. Any other 401 means the session is over. A temporary failure (429, 503, network) is thrown as it
 // is and never ends the session.
-export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+async function call(path: string, options: RequestOptions): Promise<Response> {
   const url = buildUrl(path, options.query);
 
   let response = await send(url, options);
@@ -149,7 +164,10 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     if (await codeOf(response) === 'AUTH_TOKEN_EXPIRED') {
       const refreshed = await refreshSession();
 
-      if (refreshed.status === 'failed') throw refreshed.error;
+      if (refreshed.status === 'failed') {
+        refreshed.error.refreshFailed = true;
+        throw refreshed.error;
+      }
       if (refreshed.status === 'renewed') response = await send(url, options);
     }
 
@@ -162,11 +180,18 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     throw await toApiError(response);
   }
 
-  if (response.status === 204) {
-    return undefined as T;
-  }
+  return response;
+}
 
-  return response.json() as Promise<T>;
+export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  return (await apiRequestWithStatus<T>(path, options)).data;
+}
+
+// For a route whose success says more than one thing by its status, such as 201 created and 200 already there.
+export async function apiRequestWithStatus<T>(path: string, options: RequestOptions = {}): Promise<{ status: number; data: T }> {
+  const response = await call(path, options);
+
+  return { status: response.status, data: response.status === 204 ? undefined as T : await response.json() as T };
 }
 
 // @template:login-password:start

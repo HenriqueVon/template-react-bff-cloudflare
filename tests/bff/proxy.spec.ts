@@ -9,6 +9,7 @@ vi.mock('../../server/routes', () => ({
     { path: /^auth\/me$/, methods: ['GET'] },
     { path: /^things$/, methods: ['GET', 'POST'] },
     { path: /^things\/[^/]+$/, methods: ['GET', 'PATCH', 'DELETE'] },
+    { path: /^slow-things$/, methods: ['PUT'], timeoutMs: 20_000 },
   ],
 }));
 
@@ -270,6 +271,40 @@ describe('API proxy', () => {
 
       expect(response.status).toBe(503);
       expect(await response.json()).toEqual({ message: 'The service cannot be reached', code: 'API_UNAVAILABLE' });
+    });
+
+    it.each([
+      ['10 seconds', 'things', 'POST', 10_000],
+      ['the limit of the route, when it has one', 'slow-things', 'PUT', 20_000],
+    ])('should give up on the API after %s', async (_name, path, method, limit) => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const controller = new AbortController();
+      const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal);
+      // An API that never answers: only the signal ends the call
+      vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+        init.signal!.addEventListener('abort', () => reject(init.signal!.reason));
+      })));
+
+      const answer = write(path, [path], method, { body: '{}' });
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+      controller.abort(new DOMException('The operation timed out', 'TimeoutError'));
+
+      expect((await answer).status).toBe(503);
+      expect(timeout.mock.calls).toEqual([[limit]]);
+    });
+
+    it('should log a network failure without the query, which may hold personal data', async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      mockFetch(new TypeError('Failed to fetch https://api.test/v1/api/things?search=person-placeholder&limit=20: timed out'));
+
+      const response = await get('things?search=person-placeholder&limit=20', ['things']);
+
+      expect(response.status).toBe(503);
+      expect(log.mock.calls).toEqual([[{
+        event : 'API_UNREACHABLE',
+        path  : '/things',
+        error : 'Failed to fetch https://api.test/v1/api/things timed out',
+      }]]);
     });
 
     it('should answer 500 and name the missing variable when the server is not configured', async () => {

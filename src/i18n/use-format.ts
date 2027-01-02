@@ -9,6 +9,7 @@ export function useFormat() {
 
   return useMemo(() => {
     const dateFormat = new Intl.DateTimeFormat(language, { dateStyle: 'medium' });
+    const dateTimeFormat = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' });
 
     return {
       language,
@@ -18,6 +19,13 @@ export function useFormat() {
 
         const date = new Date(value);
         return Number.isNaN(date.getTime()) ? '' : dateFormat.format(date);
+      },
+      // The same, with the time: for events that happen several times a day.
+      dateTime: (value: string | null | undefined) => {
+        if (!value) return '';
+
+        const date = new Date(value);
+        return Number.isNaN(date.getTime()) ? '' : dateTimeFormat.format(date);
       },
     };
   }, [language]);
